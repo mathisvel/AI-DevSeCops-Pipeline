@@ -1,0 +1,150 @@
+name: DevSecOps Pipeline Juice Shop
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch: # Pour lancer sans modifier le code
+
+jobs:
+  # Secret scanning (Gitleaks)
+  # Cherche des mots de passe / clés API oubliés dans l'historique Git
+  secret-scanning:
+    name: Secret Scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cloner Juice Shop (et son historique git)
+        uses: actions/checkout@v4
+        with:
+          repository: juice-shop/juice-shop
+          path: target-app
+          fetch-depth: 0 # Pour que Gitleaks lise les anciens commits
+
+      - name: Lancer Gitleaks (export JSON)
+        continue-on-error: true # On ne bloque pas la pipeline si des secrets sont trouvés
+        run: |
+          docker run -v ${{ github.workspace }}/target-app:/path zricethezav/gitleaks:latest \
+            detect --source="/path" --report-format="json" --report-path="/path/gitleaks-report.json"
+
+      - name: Sauvegarder le rapport Gitleaks
+        # On ne bloque pas la pipeline si des secrets sont trouvés
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: target-app/gitleaks-report.json
+
+  # SAST (Semgrep)
+  # Lit le code source sans l'exécuter pour trouver des failles
+  sast-semgrep:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - name: Cloner Juice Shop
+        uses: actions/checkout@v4
+        with:
+          repository: juice-shop/juice-shop
+          path: target-app
+
+      - name: Lancer Semgrep (export JSON)
+        continue-on-error: true
+        run: |
+          semgrep scan --config p/javascript --config p/typescript --config p/owasp-top-ten \
+            --json --output semgrep-report.json target-app
+
+      - name: Sauvegarder le rapport Semgrep
+        # On ne bloque pas la pipeline si des failles sont trouvées
+        if: always() 
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: semgrep-report.json
+
+  # SCA (Trivy Filesystem)
+  # Vérifie si les librairies externes (npm) ont des failles connues (CVE)
+  sca-trivy:
+    name: SCA - Dépendances (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cloner Juice Shop
+        uses: actions/checkout@v4
+        with:
+          repository: juice-shop/juice-shop
+          path: target-app
+
+      - name: Lancer Trivy FS (export JSON)
+        uses: aquasecurity/trivy-action@master
+        continue-on-error: true
+        with:
+          scan-type: 'fs' # On scan le système de fichiers
+          scan-ref: 'target-app'
+          format: 'json' # On export le rapport en JSON
+          output: 'trivy-fs-report.json'
+          severity: 'MEDIUM,HIGH,CRITICAL' # On filtre les failles par sévérité
+
+      - name: Sauvegarder le rapport Trivy FS
+        # On ne bloque pas la pipeline si des failles sont trouvées
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-report
+          path: trivy-fs-report.json
+
+  # Scan d'image Docker (Trivy Image)
+  # Analyse l'OS et les paquets embarqués dans le conteneur officiel
+  container-scan:
+    name: Scan d'image Docker (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lancer Trivy sur l'image officielle Juice Shop
+        uses: aquasecurity/trivy-action@master
+        continue-on-error: true
+        with:
+          image-ref: 'bkimminich/juice-shop:latest'
+          format: 'json'
+          output: 'trivy-image-report.json'
+          severity: 'MEDIUM,HIGH,CRITICAL'
+
+      - name: Sauvegarder le rapport Trivy Image
+        # On ne bloque pas la pipeline si des failles sont trouvées
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-report
+          path: trivy-image-report.json
+
+  # DAST (OWASP ZAP)
+  # Lance l'application en ligne et l'attaque de l'extérieur
+  dast-zap:
+    name: DAST (OWASP ZAP)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Démarrer Juice Shop en arrière-plan
+        run: |
+          docker run -d -p 3000:3000 --name juice-shop bkimminich/juice-shop:latest
+          echo "Attente du démarrage..."
+          for i in {1..30}; do
+            if curl -s http://localhost:3000 > /dev/null; then
+              echo "Juice Shop est prêt !"
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Lancer OWASP ZAP Baseline Scan
+        uses: zaproxy/action-baseline@v0.12.0
+        continue-on-error: true
+        with:
+          target: 'http://localhost:3000'
+          cmd_options: '-a'
+
+      - name: Sauvegarder le rapport ZAP (JSON et HTML)
+        # On ne bloque pas la pipeline si des alertes sont trouvées
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-dast-report
+          path: |
+            report_json.json
+            report_html.html
