@@ -87,9 +87,9 @@ def main():
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
         json.dump(all_findings, f, indent=2, ensure_ascii=False)
 
-    print(f"✅ Centralisation terminée : {len(all_findings)} vulnérabilités brutes enregistrées dans {OUTPUT_FILE}")
+    print(f"Centralisation terminée : {len(all_findings)} vulnérabilités brutes enregistrées dans {OUTPUT_FILE}")
 
-    # Petit résumé par outil (très utile pour vos métriques de rapport)
+    # Petit résumé par outil
     stats = {}
     for f in all_findings:
         stats[f["tool"]] = stats.get(f["tool"], 0) + 1
