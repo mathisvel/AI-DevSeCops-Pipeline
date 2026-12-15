@@ -180,14 +180,21 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 ai_analyzer/main.py
 
-      - name: Publier le rapport IA dans le résumé du run
+      - name: Comparer la priorisation classique et la priorisation IA
+        if: always()
+        run: python3 ai_analyzer/compare.py
+
+      - name: Publier les rapports dans le résumé du run
         if: always()
         run: |
           if [ -f reports/ai_security_report.md ]; then
             cat reports/ai_security_report.md >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f reports/comparison_report.md ]; then
+            cat reports/comparison_report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Sauvegarder le rapport IA et les findings normalisés
+      - name: Sauvegarder les rapports IA et les findings normalisés
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -195,3 +202,5 @@ jobs:
           path: |
             reports/ai_security_report.md
             reports/normalized_findings.json
+            reports/ai_findings.json
+            reports/comparison_report.md
