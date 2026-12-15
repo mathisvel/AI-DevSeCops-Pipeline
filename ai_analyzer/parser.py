@@ -1,9 +1,12 @@
 import json
-import os
 from pathlib import Path
 
-RAW_DIR = Path("reports/raw")
-OUTPUT_FILE = Path("reports/normalized_findings.json")
+# Chemins ancrés sur la racine du repo (parent de ce fichier), pas sur le
+# répertoire courant : le script peut être lancé depuis la racine (CI,
+# "python3 ai_analyzer/main.py") ou depuis ai_analyzer/ (tests locaux).
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RAW_DIR = REPO_ROOT / "reports" / "raw"
+OUTPUT_FILE = REPO_ROOT / "reports" / "normalized_findings.json"
 
 def load_json(filename):
     path = RAW_DIR / filename
@@ -48,6 +51,7 @@ def parse_trivy(filename, tool_label):
     if data and "Results" in data:
         for result in data["Results"]:
             target = result.get("Target", "inconnu")
+
             for vuln in result.get("Vulnerabilities") or []:
                 findings.append({
                     "tool": tool_label,
@@ -56,10 +60,36 @@ def parse_trivy(filename, tool_label):
                     "location": target,
                     "description": (vuln.get("Title") or vuln.get("Description", ""))[:300]
                 })
+
+            # Résultat de type "secret" (ex: trivy fs sur des fichiers sources)
+            for secret in result.get("Secrets") or []:
+                findings.append({
+                    "tool": f"{tool_label} - Secret",
+                    "title": secret.get("Title", secret.get("RuleID", "Secret détecté")),
+                    "severity": secret.get("Severity", "UNKNOWN").upper(),
+                    "location": f"{target}:{secret.get('StartLine', '?')}",
+                    "description": f"Règle déclenchée : {secret.get('RuleID', 'N/A')} ({secret.get('Category', 'N/A')})"
+                })
+
+            # Résultat de type "misconfiguration" (ex: fichiers IaC scannés par trivy fs)
+            for misconf in result.get("Misconfigurations") or []:
+                findings.append({
+                    "tool": f"{tool_label} - Misconfig",
+                    "title": misconf.get("Title", misconf.get("ID", "Mauvaise configuration")),
+                    "severity": misconf.get("Severity", "UNKNOWN").upper(),
+                    "location": target,
+                    "description": (misconf.get("Description") or misconf.get("Message", ""))[:300]
+                })
     return findings
 
 def parse_zap():
+    # Avec `download-artifact` + merge-multiple: true, le fichier atterrit
+    # directement dans RAW_DIR ("report_json.json"). On garde en repli
+    # l'ancien layout en sous-dossier (tests locaux / autres modes de
+    # téléchargement) pour ne pas casser le parsing si l'un des deux change.
     data = load_json("report_json.json")
+    if data is None:
+        data = load_json("zap-dast-report/report_json.json")
     findings = []
     if data and "site" in data:
         for site in data["site"]:
