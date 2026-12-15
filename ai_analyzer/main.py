@@ -17,6 +17,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import criticality
 import parser as report_parser
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -153,6 +154,14 @@ def build_prompt(sample, metrics):
     sample_json = json.dumps(sample, ensure_ascii=False, indent=2)
 
     instructions = (
+        "Chaque élément de l'échantillon porte déjà un champ "
+        "`business_criticality` (CRITICAL/HIGH/MEDIUM/LOW/UNKNOWN) et "
+        "`business_criticality_reason`, déduits de règles de criticité "
+        "déclarées par Voltéo Mobilité pour certains chemins (ex. routes "
+        "API, infrastructure, données clients, code de test). Utilise ce "
+        "champ comme signal fort pour ta priorisation métier plutôt que de "
+        "deviner l'impact depuis le seul nom de fichier — mais tu peux t'en "
+        "écarter si le contexte du finding le justifie clairement.\n\n"
         "Réponds UNIQUEMENT selon le schéma JSON fourni. Règle impérative : "
         "chaque `finding_id` que tu utilises (dans `top10`, `remediation_plan`, "
         "`duplicate_groups`, `likely_false_positives`) DOIT être copié tel quel "
@@ -344,6 +353,7 @@ def main():
     print(f"Métriques classiques : {json.dumps(metrics, ensure_ascii=False)}")
 
     sample = build_prioritized_sample(findings)
+    criticality.annotate_findings(sample)
     prompt = build_prompt(sample, metrics)
 
     ai_data = call_gemini(prompt)

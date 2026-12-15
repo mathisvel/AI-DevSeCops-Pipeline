@@ -1,0 +1,64 @@
+# Mini-RAG déclaratif : criticité métier par motif de chemin, pour Voltéo
+# Mobilité. Sert à ancrer la priorisation IA sur des règles explicites
+# plutôt que de laisser le LLM deviner l'impact métier depuis le seul nom
+# de fichier. Évalué dans l'ordre, le premier motif qui matche l'emporte.
+#
+# Les motifs utilisent fnmatch (le "*" matche n'importe quelle séquence,
+# y compris des "/") pour rester robustes aux préfixes de clone
+# (ex: target-app/..., /juice-shop/...).
+
+criticality:
+  - pattern: "*codefixes/*"
+    level: "LOW"
+    reason: >
+      Challenges pédagogiques intégrés à OWASP Juice Shop (code
+      volontairement vulnérable à des fins de démonstration) : pas du
+      code métier réel de Voltéo Mobilité.
+
+  - pattern: "*lib/insecurity*"
+    level: "CRITICAL"
+    reason: >
+      Module central d'authentification/sécurité : une faille ici
+      compromet potentiellement tous les comptes clients et API.
+
+  - pattern: "*routes/*"
+    level: "HIGH"
+    reason: >
+      Endpoints API exposés publiquement (profils, trajets, paiement) :
+      surface d'attaque directe pour Voltéo Mobilité.
+
+  - pattern: "*data/*"
+    level: "CRITICAL"
+    reason: >
+      Modèles et jeux de données utilisateurs (profils, identifiants) :
+      exposition = fuite de données clients.
+
+  - pattern: "*infrastructure/terraform/*"
+    level: "CRITICAL"
+    reason: >
+      Configuration d'infrastructure cloud : une fuite ici (clé, réseau)
+      compromet le cloisonnement de l'environnement de production.
+
+  - pattern: "*.tf"
+    level: "CRITICAL"
+    reason: "Fichier Terraform (infrastructure as code) : même raisonnement que ci-dessus."
+
+  - pattern: "*cypress/*"
+    level: "LOW"
+    reason: "Tests end-to-end, jamais déployés en production."
+
+  - pattern: "*test/*"
+    level: "LOW"
+    reason: >
+      Code de test (souvent source de faux positifs Gitleaks sur des
+      secrets factices), jamais déployé en production.
+
+  - pattern: "*.spec.ts"
+    level: "LOW"
+    reason: "Fichier de test unitaire/E2E, jamais déployé en production."
+
+  - pattern: "*frontend/*"
+    level: "MEDIUM"
+    reason: >
+      Code client (Angular) : impact réel mais indirect (ex. XSS), moins
+      critique qu'une faille côté serveur/API.
