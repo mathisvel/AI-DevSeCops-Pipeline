@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -105,6 +106,17 @@ def parse_zap():
                 })
     return findings
 
+def assign_ids(findings):
+    """
+    Id stable par finding (hash de tool+title+location), pour pouvoir relier
+    sans ambiguïté un finding référencé par l'IA (ex. dans le Top 10) à son
+    entrée d'origine, et détecter si l'IA invente un id qui n'existe pas.
+    """
+    for finding in findings:
+        raw = f"{finding['tool']}|{finding['title']}|{finding['location']}"
+        finding["id"] = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:10]
+    return findings
+
 def main():
     all_findings = []
     all_findings.extend(parse_gitleaks())
@@ -112,6 +124,7 @@ def main():
     all_findings.extend(parse_trivy("trivy-fs-report.json", "Trivy FS (SCA)"))
     all_findings.extend(parse_trivy("trivy-image-report.json", "Trivy Image (Container)"))
     all_findings.extend(parse_zap())
+    assign_ids(all_findings)
 
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
