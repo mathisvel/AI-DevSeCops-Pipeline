@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 NORMALIZED_FILE = REPO_ROOT / "reports" / "normalized_findings.json"
 REPORT_FILE = REPO_ROOT / "reports" / "ai_security_report.md"
 
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_SAMPLE_SIZE = 80
 
 # Du plus critique au moins critique ; tout le reste est traité comme "UNKNOWN".
