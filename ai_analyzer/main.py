@@ -28,6 +28,13 @@ AI_FINDINGS_FILE = REPO_ROOT / "reports" / "ai_findings.json"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_SAMPLE_SIZE = 80
 
+# Le prompt est versionné comme du code dans ai_analyzer/prompts/ : chaque
+# évolution notable crée un nouveau fichier (triage_v2.md, ...) plutôt que
+# d'écraser le précédent, pour pouvoir tracer l'impact d'un changement de
+# prompt sur les résultats (cf. docs/pistes-amelioration-ia.md, section 3).
+PROMPT_VERSION = "triage_v1"
+PROMPT_TEMPLATE_FILE = REPO_ROOT / "ai_analyzer" / "prompts" / f"{PROMPT_VERSION}.md"
+
 # Du plus critique au moins critique ; tout le reste est traité comme "UNKNOWN".
 SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNKNOWN"]
 
@@ -137,13 +144,7 @@ def build_prioritized_sample(findings, max_items=MAX_SAMPLE_SIZE):
 
 
 def build_prompt(sample, metrics):
-    context = (
-        "Tu es un analyste cybersécurité qui appuie l'équipe DevSecOps de "
-        "**Voltéo Mobilité**, une plateforme de mobilité partagée exposant des API "
-        "publiques, gérant des données clients (profils, trajets, géolocalisation) "
-        "et traitant de la facturation/paiement. L'application analysée est "
-        "OWASP Juice Shop, utilisée ici comme cible d'entraînement DevSecOps."
-    )
+    template = PROMPT_TEMPLATE_FILE.read_text(encoding="utf-8")
 
     metrics_summary = (
         f"- Total d'alertes brutes (5 outils cumulés) : {metrics['total']}\n"
@@ -151,47 +152,11 @@ def build_prompt(sample, metrics):
         f"- Répartition par sévérité : {json.dumps(metrics['by_severity'], ensure_ascii=False)}"
     )
 
-    sample_json = json.dumps(sample, ensure_ascii=False, indent=2)
-
-    instructions = (
-        "Chaque élément de l'échantillon porte déjà un champ "
-        "`business_criticality` (CRITICAL/HIGH/MEDIUM/LOW/UNKNOWN) et "
-        "`business_criticality_reason`, déduits de règles de criticité "
-        "déclarées par Voltéo Mobilité pour certains chemins (ex. routes "
-        "API, infrastructure, données clients, code de test). Utilise ce "
-        "champ comme signal fort pour ta priorisation métier plutôt que de "
-        "deviner l'impact depuis le seul nom de fichier — mais tu peux t'en "
-        "écarter si le contexte du finding le justifie clairement.\n\n"
-        "Réponds UNIQUEMENT selon le schéma JSON fourni. Règle impérative : "
-        "chaque `finding_id` que tu utilises (dans `top10`, `remediation_plan`, "
-        "`duplicate_groups`, `likely_false_positives`) DOIT être copié tel quel "
-        "depuis le champ `id` d'un des éléments de l'échantillon ci-dessous. "
-        "N'invente jamais un id, et ne mets jamais le titre ou la sévérité à la "
-        "place de l'id.\n\n"
-        "- `executive_summary` : 5-8 lignes, compréhensible par un décideur non "
-        "technique chez Voltéo Mobilité.\n"
-        "- `top10` : les 10 vulnérabilités les plus critiques classées par impact "
-        "métier réel (API, données clients, facturation) et non la seule sévérité "
-        "technique brute ; `business_reason` explique pourquoi c'est prioritaire "
-        "pour ce métier précis.\n"
-        "- `remediation_plan` : une action concrète et actionnable (pas générique) "
-        "pour chaque faille critique du top10.\n"
-        "- `noise_analysis.duplicate_groups` : regroupe les findings qui sont en "
-        "réalité la même faille remontée par plusieurs outils.\n"
-        "- `noise_analysis.likely_false_positives` : findings probablement non "
-        "pertinents (ex. secret de test, dépendance non utilisée), avec la raison.\n"
-        "- `noise_analysis.limitations` : limites de cette analyse "
-        "(échantillonnage, absence de contexte runtime, etc.)."
-    )
-
-    return (
-        f"{context}\n\n"
-        f"### Métriques classiques (tri par sévérité brute, sans déduplication)\n"
-        f"{metrics_summary}\n\n"
-        f"### Échantillon priorisé des vulnérabilités ({len(sample)} sur "
-        f"{metrics['total']} au total, les plus sévères en premier)\n"
-        f"```json\n{sample_json}\n```\n\n"
-        f"{instructions}"
+    return template.format(
+        metrics_summary=metrics_summary,
+        sample_count=len(sample),
+        total_count=metrics["total"],
+        sample_json=json.dumps(sample, ensure_ascii=False, indent=2),
     )
 
 
@@ -265,7 +230,8 @@ def render_markdown(ai_data, metrics, lookup, hallucinated_ids):
     lines = [
         "# Rapport d'analyse IA — Sécurité Voltéo Mobilité (base OWASP Juice Shop)",
         "",
-        f"*Généré automatiquement par `ai_analyzer/main.py` via {GEMINI_MODEL}.*",
+        f"*Généré automatiquement par `ai_analyzer/main.py` via {GEMINI_MODEL} "
+        f"(prompt `{PROMPT_VERSION}`).*",
         "",
         "## Métriques classiques brutes",
         "",
@@ -335,6 +301,7 @@ def write_outputs(ai_data, metrics, sample, hallucinated_ids):
         json.dumps(
             {
                 "model": GEMINI_MODEL,
+                "prompt_version": PROMPT_VERSION,
                 "sample_ids": [f["id"] for f in sample],
                 "hallucinated_ids": hallucinated_ids,
                 "ai_data": ai_data,
