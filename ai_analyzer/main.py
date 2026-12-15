@@ -183,12 +183,21 @@ def call_gemini(prompt):
     # (observé en conditions réelles pendant les tests de ce script) : on
     # retente quelques fois avant d'abandonner.
     max_attempts = 6
+    t0 = time.time()
     for attempt in range(1, max_attempts + 1):
         try:
             response = client.models.generate_content(
                 model=GEMINI_MODEL, contents=prompt, config=config
             )
-            return json.loads(response.text)
+            usage = response.usage_metadata
+            usage_info = {
+                "prompt_tokens": usage.prompt_token_count,
+                "response_tokens": usage.candidates_token_count,
+                "total_tokens": usage.total_token_count,
+                "elapsed_seconds": round(time.time() - t0, 1),
+                "attempts": attempt,
+            }
+            return json.loads(response.text), usage_info
         except ServerError as e:
             if attempt == max_attempts:
                 raise
@@ -220,7 +229,7 @@ def validate_ai_output(ai_data, sample):
     return sorted(referenced_ids - valid_ids - {None})
 
 
-def render_markdown(ai_data, metrics, lookup, hallucinated_ids):
+def render_markdown(ai_data, metrics, lookup, hallucinated_ids, usage_info):
     def describe(finding_id):
         f = lookup.get(finding_id)
         if f is None:
@@ -232,6 +241,10 @@ def render_markdown(ai_data, metrics, lookup, hallucinated_ids):
         "",
         f"*Généré automatiquement par `ai_analyzer/main.py` via {GEMINI_MODEL} "
         f"(prompt `{PROMPT_VERSION}`).*",
+        "",
+        f"*Appel IA : {usage_info['total_tokens']} tokens "
+        f"({usage_info['prompt_tokens']} entrée / {usage_info['response_tokens']} sortie), "
+        f"{usage_info['elapsed_seconds']}s, {usage_info['attempts']} tentative(s).*",
         "",
         "## Métriques classiques brutes",
         "",
@@ -288,12 +301,13 @@ def render_markdown(ai_data, metrics, lookup, hallucinated_ids):
     return "\n".join(lines) + "\n"
 
 
-def write_outputs(ai_data, metrics, sample, hallucinated_ids):
+def write_outputs(ai_data, metrics, sample, hallucinated_ids, usage_info):
     lookup = {f["id"]: f for f in sample}
 
     REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     REPORT_FILE.write_text(
-        render_markdown(ai_data, metrics, lookup, hallucinated_ids), encoding="utf-8"
+        render_markdown(ai_data, metrics, lookup, hallucinated_ids, usage_info),
+        encoding="utf-8",
     )
     print(f"Rapport IA écrit dans {REPORT_FILE}")
 
@@ -302,6 +316,7 @@ def write_outputs(ai_data, metrics, sample, hallucinated_ids):
             {
                 "model": GEMINI_MODEL,
                 "prompt_version": PROMPT_VERSION,
+                "usage": usage_info,
                 "sample_ids": [f["id"] for f in sample],
                 "hallucinated_ids": hallucinated_ids,
                 "ai_data": ai_data,
@@ -323,12 +338,13 @@ def main():
     criticality.annotate_findings(sample)
     prompt = build_prompt(sample, metrics)
 
-    ai_data = call_gemini(prompt)
+    ai_data, usage_info = call_gemini(prompt)
+    print(f"Appel IA : {json.dumps(usage_info, ensure_ascii=False)}")
     hallucinated_ids = validate_ai_output(ai_data, sample)
     if hallucinated_ids:
         print(f"[!] Ids hallucinés détectés : {hallucinated_ids}")
 
-    write_outputs(ai_data, metrics, sample, hallucinated_ids)
+    write_outputs(ai_data, metrics, sample, hallucinated_ids, usage_info)
 
 
 if __name__ == "__main__":
